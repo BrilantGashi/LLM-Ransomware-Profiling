@@ -1,228 +1,161 @@
 """
-Unit Tests for Logging Configuration
+Unit tests for the logging configuration.
 
-Tests the logging configuration to verify proper setup of handlers,
-formatters, and log levels across different modules.
-
+config/logging_config.yaml and src/pipeline/logging_setup.py.
 Run: pytest tests/unit/test_logging.py -v
 """
-import pytest
+
 import logging
 import logging.config
-import yaml
 from pathlib import Path
 
+import pytest
+import yaml
+
+from generative_ai_project.src.pipeline.logging_setup import setup_logging
+
+
+CONFIG_PATH = (
+    Path(__file__).resolve().parents[2] / "generative_ai_project" / "config" / "logging_config.yaml"
+)
+
 
 @pytest.fixture(scope="module")
-def config_path():
-    """Return the path to logging configuration file."""
-    return (
-        Path(__file__).parent.parent.parent / 
-        "generative_ai_project" / 
-        "config" / 
-        "logging_config.yaml"
-    )
-
-
-@pytest.fixture(scope="module")
-def logging_config(config_path):
+def logging_config():
     """Load and return logging configuration."""
-    with open(config_path) as f:
-        return yaml.safe_load(f)
+    return yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
 
 
-@pytest.fixture(scope="module")
-def log_directory():
-    """Return the log directory path and ensure it exists."""
-    # Il tuo YAML usa "logs/" quindi creiamo la directory relativa alla root del progetto
-    log_dir = Path(__file__).parent.parent.parent / "logs"
-    log_dir.mkdir(parents=True, exist_ok=True)
+@pytest.fixture
+def restore_logging(logging_config):
+    """Close the handlers added by a test and restore the previous setup."""
+    names = [None, *logging_config['loggers']]
+    before = {
+        name: (logging.getLogger(name).handlers[:], logging.getLogger(name).level,
+               logging.getLogger(name).propagate)
+        for name in names
+    }
+    yield
+    for name, (handlers, level, propagate) in before.items():
+        logger = logging.getLogger(name)
+        for handler in logger.handlers[:]:
+            if handler not in handlers:
+                logger.removeHandler(handler)
+                handler.close()
+        logger.handlers[:] = handlers
+        logger.setLevel(level)
+        logger.propagate = propagate
+
+
+@pytest.fixture
+def log_directory(logging_config, restore_logging, tmp_path, monkeypatch):
+    """Apply the configuration in a temporary folder and return its logs/ folder."""
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir()
+    monkeypatch.chdir(tmp_path)
+    logging.config.dictConfig(logging_config)
     return log_dir
 
 
-@pytest.fixture(scope="function")
-def configured_logging(config_path, log_directory):
-    """Setup logging configuration with log directory created."""
-    with open(config_path) as f:
-        config = yaml.safe_load(f)
-        if 'version' not in config:
-            config['version'] = 1
-        logging.config.dictConfig(config)
-    yield
-    # Cleanup
-    logging.shutdown()
+def read_log(log_directory, name):
+    return (log_directory / name).read_text(encoding="utf-8")
 
 
 class TestLoggingConfiguration:
     """Test suite for logging configuration validation."""
-    
-    def test_config_file_exists(self, config_path):
-        """Test that logging configuration file exists."""
-        assert config_path.exists(), f"Configuration file not found: {config_path}"
-    
-    def test_config_file_valid_yaml(self, logging_config):
-        """Test that configuration file is valid YAML."""
-        assert isinstance(logging_config, dict), "Configuration must be a dictionary"
-    
+
     def test_config_has_required_keys(self, logging_config):
         """Test that configuration contains required keys."""
-        required_keys = ['handlers', 'loggers', 'formatters']
-        
-        for key in required_keys:
+        assert logging_config['version'] == 1
+        for key in ['handlers', 'loggers', 'formatters', 'root']:
             assert key in logging_config, f"Missing required key: {key}"
-    
+
     def test_handlers_defined(self, logging_config):
-        """Test that handlers are properly defined."""
-        handlers = logging_config.get('handlers', {})
-        
-        assert len(handlers) > 0, "No handlers defined"
-        assert 'console' in handlers, "Console handler not defined"
-        # Verifica che esista almeno un file handler
-        file_handlers = [k for k in handlers.keys() if 'file' in k.lower()]
-        assert len(file_handlers) > 0, "No file handlers defined"
-    
-    def test_formatters_defined(self, logging_config):
-        """Test that formatters are properly defined."""
-        formatters = logging_config.get('formatters', {})
-        
-        assert len(formatters) > 0, "No formatters defined"
-    
+        """Test that there are a console handler and at least one file handler."""
+        handlers = logging_config['handlers']
+        assert 'console' in handlers
+        assert any(handler['class'].endswith('FileHandler') for handler in handlers.values())
+
     def test_loggers_defined(self, logging_config):
         """Test that loggers are properly defined."""
-        loggers = logging_config.get('loggers', {})
-        
-        expected_loggers = ['RansomPipeline', 'LLMClient', 'ErrorHandler']
-        
-        for logger_name in expected_loggers:
-            assert logger_name in loggers, f"Logger '{logger_name}' not defined"
+        for logger_name in ['RansomPipeline', 'LLMClient', 'ErrorHandler']:
+            assert logger_name in logging_config['loggers'], f"Logger '{logger_name}' not defined"
 
-
-class TestLoggerInitialization:
-    """Test suite for logger initialization."""
-    
-    def test_ransom_pipeline_logger(self, configured_logging):
-        """Test RansomPipeline logger initialization."""
-        logger = logging.getLogger("RansomPipeline")
-        
-        assert logger is not None, "RansomPipeline logger is None"
-        assert logger.level >= 0, "Invalid log level"
-    
-    def test_llm_client_logger(self, configured_logging):
-        """Test LLMClient logger initialization."""
-        logger = logging.getLogger("LLMClient")
-        
-        assert logger is not None, "LLMClient logger is None"
-        assert logger.level >= 0, "Invalid log level"
-    
-    def test_error_handler_logger(self, configured_logging):
-        """Test ErrorHandler logger initialization."""
-        logger = logging.getLogger("ErrorHandler")
-        
-        assert logger is not None, "ErrorHandler logger is None"
-        assert logger.level >= 0, "Invalid log level"
+    def test_existing_loggers_stay_enabled(self, log_directory):
+        """Test that loading the configuration does not silence the other loggers."""
+        logger = logging.getLogger("ChunkSynthesizer")
+        assert logger.disabled is False
 
 
 class TestLogLevels:
-    """Test suite for log level functionality."""
-    
-    def test_debug_level(self, configured_logging):
-        """Test DEBUG level logging."""
-        logger = logging.getLogger("RansomPipeline")
-        
-        try:
-            logger.debug("Test debug message")
-        except Exception as e:
-            pytest.fail(f"DEBUG logging failed: {e}")
-    
-    def test_info_level(self, configured_logging):
-        """Test INFO level logging."""
-        logger = logging.getLogger("RansomPipeline")
-        
-        try:
-            logger.info("Test info message")
-        except Exception as e:
-            pytest.fail(f"INFO logging failed: {e}")
-    
-    def test_warning_level(self, configured_logging):
-        """Test WARNING level logging."""
-        logger = logging.getLogger("RansomPipeline")
-        
-        try:
-            logger.warning("Test warning message")
-        except Exception as e:
-            pytest.fail(f"WARNING logging failed: {e}")
-    
-    def test_error_level(self, configured_logging):
-        """Test ERROR level logging."""
-        logger = logging.getLogger("RansomPipeline")
-        
-        try:
-            logger.error("Test error message")
-        except Exception as e:
-            pytest.fail(f"ERROR logging failed: {e}")
-    
-    def test_critical_level(self, configured_logging):
-        """Test CRITICAL level logging."""
-        logger = logging.getLogger("RansomPipeline")
-        
-        try:
-            logger.critical("Test critical message")
-        except Exception as e:
-            pytest.fail(f"CRITICAL logging failed: {e}")
+    """Test where the messages of each level are written."""
 
+    def test_debug_level(self, log_directory):
+        """Test that DEBUG messages of the pipeline are left out."""
+        logging.getLogger("RansomPipeline").debug("Test debug message")
+        assert "Test debug message" not in read_log(log_directory, "project.log")
 
-class TestLogFiles:
-    """Test suite for log file creation and management."""
-    
-    def test_log_directory_structure(self, log_directory):
-        """Test that log directory exists."""
-        assert log_directory.exists(), "Log directory does not exist"
-        assert log_directory.is_dir(), "Log directory is not a directory"
-    
-    def test_expected_log_files_structure(self, logging_config):
-        """Test that configuration defines expected log files."""
-        handlers = logging_config.get('handlers', {})
-        
-        file_handlers = [
-            name for name, config in handlers.items() 
-            if config.get('class') in [
-                'logging.FileHandler',
-                'logging.handlers.RotatingFileHandler',
-                'logging.handlers.TimedRotatingFileHandler'
-            ]
-        ]
-        
-        assert len(file_handlers) > 0, "No file handlers defined in configuration"
+    def test_info_level(self, log_directory, capsys):
+        """Test that INFO messages go to the log file only."""
+        logging.getLogger("RansomPipeline").info("Test info message")
+        assert "Test info message" in read_log(log_directory, "project.log")
+        assert "Test info message" not in capsys.readouterr().out
+
+    def test_warning_level(self, log_directory):
+        """Test that WARNING messages are not in the error log."""
+        logging.getLogger("RansomPipeline").warning("Test warning message")
+        assert "Test warning message" in read_log(log_directory, "project.log")
+        assert "Test warning message" not in read_log(log_directory, "errors.log")
+
+    @pytest.mark.parametrize("level", ["ERROR", "CRITICAL"])
+    def test_error_level(self, log_directory, level):
+        """Test that ERROR and CRITICAL messages are in both logs."""
+        logging.getLogger("RansomPipeline").log(getattr(logging, level), "Test error message")
+        assert "Test error message" in read_log(log_directory, "project.log")
+        assert f"{level} in RansomPipeline" in read_log(log_directory, "errors.log")
 
 
 class TestLoggingIntegration:
     """Integration tests for logging system."""
-    
-    def test_multiple_loggers_coexist(self, configured_logging):
-        """Test that multiple loggers can coexist and log independently."""
-        pipeline_logger = logging.getLogger("RansomPipeline")
-        client_logger = logging.getLogger("LLMClient")
-        error_logger = logging.getLogger("ErrorHandler")
-        
-        try:
-            pipeline_logger.info("Pipeline message")
-            client_logger.warning("Client warning")
-            error_logger.error("Error handler message")
-        except Exception as e:
-            pytest.fail(f"Multiple logger test failed: {e}")
-    
-    def test_logger_hierarchy(self, configured_logging):
-        """Test logger hierarchy and inheritance."""
-        parent_logger = logging.getLogger("RansomPipeline")
-        child_logger = logging.getLogger("RansomPipeline.SubModule")
-        
-        assert child_logger is not None, "Child logger not created"
-        
-        try:
-            child_logger.info("Child logger message")
-        except Exception as e:
-            pytest.fail(f"Logger hierarchy test failed: {e}")
+
+    def test_multiple_loggers_coexist(self, log_directory):
+        """Test that each logger writes to its own files."""
+        logging.getLogger("RansomPipeline").info("Pipeline message")
+        logging.getLogger("LLMClient").warning("Client warning")
+        logging.getLogger("ErrorHandler").error("Error handler message")
+
+        project_log = read_log(log_directory, "project.log")
+        for message in ["Pipeline message", "Client warning", "Error handler message"]:
+            assert message in project_log
+
+        assert "Client warning" in read_log(log_directory, "api_errors.log")
+        assert "Error handler message" not in read_log(log_directory, "api_errors.log")
+
+    def test_logger_hierarchy(self, log_directory):
+        """Test that a child logger uses the handlers of its parent."""
+        logging.getLogger("RansomPipeline.SubModule").info("Child logger message")
+        assert "Child logger message" in read_log(log_directory, "project.log")
 
 
-if __name__ == "__main__":
-    pytest.main([__file__, "-v", "--tb=short"])
+class TestPipelineLogging:
+    """Test the setup used by run_pipeline.py."""
+
+    def test_everything_in_the_file_errors_on_the_console(
+        self, restore_logging, tmp_path, capsys
+    ):
+        """Test that the console shows only the errors."""
+        log_file = setup_logging(tmp_path / "logs")
+
+        logging.getLogger("RansomPipeline").debug("A detail")
+        logging.getLogger("RansomPipeline").error("A problem")
+
+        assert log_file.parent == tmp_path / "logs"
+        assert log_file.name.startswith("pipeline_")
+
+        content = log_file.read_text(encoding="utf-8")
+        assert "RansomPipeline - DEBUG - A detail" in content
+        assert "RansomPipeline - ERROR - A problem" in content
+
+        output = "".join(capsys.readouterr())
+        assert "ERROR: A problem" in output
+        assert "A detail" not in output

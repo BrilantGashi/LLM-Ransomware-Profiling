@@ -1,0 +1,30 @@
+{
+  "GroupA": {
+    "chat_1": {
+      "dialogue": [
+        {"party": "GroupA", "content": "Hello. We have encrypted your network.", "timestamp": ""},
+        {"party": "Victim", "content": "What do you want?", "timestamp": ""},
+        {"party": "GroupA", "content": "Pay 100000 USD in Bitcoin.", "timestamp": ""}
+      ]
+    },
+    "chat_2": {
+      "dialogue": [
+        {"party": "Victim", "content": "Is anybody there?", "timestamp": ""},
+        {"party": "GroupA", "content": "Yes. The price is 50000 USD.", "timestamp": ""}
+      ]
+    }
+  },
+  "GroupB": {
+    "chat_3": {
+      "dialogue": [
+        {"party": "Victim", "content": "Perché ci avete attaccato?", "timestamp": ""},
+        {"party": "GroupB", "content": "It is only business.", "timestamp": ""},
+        {"party": "Victim", "content": "We can pay 10000 USD.", "timestamp": ""},
+        {"party": "GroupB", "content": "Deal.", "timestamp": ""}
+      ]
+    },
+    "chat_4": {
+      "dialogue": []
+    }
+  }
+}
