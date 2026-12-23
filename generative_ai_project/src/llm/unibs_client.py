@@ -1,70 +1,79 @@
 """
-LLM Client - OpenAI SDK Implementation
+Client for the GPUStack server of the University of Brescia.
+
+The server exposes an OpenAI-compatible API, so the official OpenAI SDK is used.
+Run this file to test the connection: python src/llm/unibs_client.py
 """
 
-
-import os
-import yaml
 import logging
+import os
+import sys
 from pathlib import Path
-from typing import List, Dict, Optional
-from openai import OpenAI
+from typing import Dict, List, Optional
+
+import yaml
 from dotenv import load_dotenv
+from openai import OpenAI
 
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_BASE_URL = "https://gpustack.ing.unibs.it/v1"
 
 load_dotenv()
 
 
 class LLMClient:
-    """
-    Client for LLM API using official OpenAI SDK.
-    """
-    
+    """Sends chat requests to one model, with the parameters of model_config.yaml."""
+
     def __init__(self, config_path: str, model_override: Optional[str] = None):
         """
-        Initialize the LLM client with OpenAI SDK.
-        
+        Read the configuration and create the SDK client.
+
+        The API key is read from GPUSTACK_API_KEY. The server address is read
+        from GPUSTACK_BASE_URL and defaults to the University of Brescia server.
+
         Args:
             config_path: Path to model_config.yaml
-            model_override: Optional model name to override config
+            model_override: Model to use in place of active_model
+
+        Raises:
+            ValueError: If GPUSTACK_API_KEY is not set
         """
         with open(config_path, 'r', encoding='utf-8') as f:
             self.config = yaml.safe_load(f)
-        
+
         self.model_name = model_override or self.config.get('active_model', 'qwen3')
-        
+
         api_key = os.environ.get("GPUSTACK_API_KEY")
         if not api_key:
             raise ValueError(
                 "GPUSTACK_API_KEY not found. "
                 "Ensure .env file exists in project root with: GPUSTACK_API_KEY=your_key"
             )
-        
+
         self.client = OpenAI(
-            base_url="https://gpustack.ing.unibs.it/v1",
+            base_url=os.environ.get("GPUSTACK_BASE_URL") or DEFAULT_BASE_URL,
             api_key=api_key,
             timeout=10000.0
         )
-        
+
         self.llm_params = self.config.get('llm_parameters', {})
-        
+
         logger.debug(f"LLMClient initialized | Model: {self.model_name}")
-    
-    def generate_response(self, messages: List[Dict[str, str]]) -> Dict[str, str]:
+
+    def generate_response(self, messages: List[Dict[str, str]]) -> Dict[str, Optional[str]]:
         """
-        Generate response using OpenAI SDK.
-        
+        Send a list of messages and return the answer of the model.
+
         Args:
-            messages: List of message dicts with 'role' and 'content'
-        
+            messages: Messages with 'role' and 'content'
+
         Returns:
-            Dict with 'content' and optional 'reasoning' keys
-        
+            Dict with 'content', and 'reasoning' if the model returned any
+
         Raises:
-            Exception: If API call fails
+            RuntimeError: If the API call fails
         """
         try:
             response = self.client.chat.completions.create(
@@ -76,57 +85,48 @@ class LLMClient:
                 frequency_penalty=self.llm_params.get('frequency_penalty', 0),
                 presence_penalty=self.llm_params.get('presence_penalty', 0),
             )
-            
-            choice = response.choices[0]
-            
-            result = {
-                'content': choice.message.content
-            }
-            
-            if hasattr(choice.message, 'reasoning_content') and choice.message.reasoning_content:
-                result['reasoning'] = choice.message.reasoning_content
-            
+
+            message = response.choices[0].message
+            result = {'content': message.content}
+
+            reasoning = getattr(message, 'reasoning_content', None)
+            if reasoning:
+                result['reasoning'] = reasoning
+
             return result
-            
+
         except Exception as e:
-            raise RuntimeError(f"API call failed for model {self.model_name}: {e}")
+            raise RuntimeError(f"API call failed for model {self.model_name}: {e}") from e
+
+
+def main():
+    """Send one test message and print the answer."""
+    print("=" * 70)
+    print("LLM Client - Connection Test")
+    print("=" * 70)
+
+    config_path = Path(__file__).resolve().parents[2] / "config" / "model_config.yaml"
+
+    try:
+        client = LLMClient(config_path=str(config_path), model_override="phi4-mini")
+
+        print("Sending test request...")
+        response = client.generate_response([
+            {"role": "system", "content": "You are a helpful assistant."},
+            {"role": "user", "content": "Say 'Hello, world!' in one sentence."}
+        ])
+
+        print("\nConnection test successful!")
+        print(f"Response: {response['content']}")
+        if 'reasoning' in response:
+            print(f"Reasoning: {response['reasoning'][:100]}...")
+        print("=" * 70)
+
+    except Exception as e:
+        print(f"\nTest failed: {e}")
+        print("=" * 70)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
-    print("="*70)
-    print("LLM Client - Connection Test")
-    print("="*70)
-    
-    try:
-        api_key = os.environ.get("GPUSTACK_API_KEY")
-        if api_key:
-            print(f"API Key loaded: {api_key[:20]}...{api_key[-5:]}")
-        else:
-            print("API Key not found in environment")
-            exit(1)
-        
-        client = LLMClient(
-            config_path="config/model_config.yaml",
-            model_override="phi4-mini"
-        )
-        
-        test_messages = [
-            {"role": "system", "content": "You are a helpful assistant."},
-            {"role": "user", "content": "Say 'Hello, world!' in one sentence."}
-        ]
-        
-        print("Sending test request...")
-        response = client.generate_response(test_messages)
-        
-        print("\nConnection test successful!")
-        print(f"Response: {response['content']}")
-        
-        if 'reasoning' in response:
-            print(f"Reasoning: {response['reasoning'][:100]}...")
-        
-        print("="*70)
-        
-    except Exception as e:
-        print(f"\nTest failed: {e}")
-        print("="*70)
-        exit(1)
+    main()

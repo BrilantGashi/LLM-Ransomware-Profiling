@@ -1,12 +1,32 @@
-"""
-Sampling utilities for stratified chat selection based on message count distribution.
-"""
+"""Selection of the chats to analyze, based on how many messages they have."""
 
 import json
 import random
+from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Tuple
-from datetime import datetime
+
+
+# Labels of the length bands, from the shortest chats to the longest.
+LENGTH_BINS = ('<10', '10-30', '30-60', '60-100', '100-150', '>150')
+
+SAMPLED_BIN = '30-60'
+SAMPLE_SIZE = 40
+
+
+def length_bin(message_count: int) -> str:
+    """Return the length band of a chat. The upper bound belongs to the band."""
+    if message_count < 10:
+        return '<10'
+    if message_count <= 30:
+        return '10-30'
+    if message_count <= 60:
+        return '30-60'
+    if message_count <= 100:
+        return '60-100'
+    if message_count <= 150:
+        return '100-150'
+    return '>150'
 
 
 def stratified_sample_chats(
@@ -15,109 +35,83 @@ def stratified_sample_chats(
     verbose: bool = True
 ) -> List[Tuple[str, str, int]]:
     """
-    Stratified sampling based on chat length (message count).
-    
+    Group the chats by length and draw a random sample from the 30-60 band.
+
+    At most 40 chats are drawn. The other bands are counted and skipped.
+
     Args:
-        messages_db: Dictionary from messages.json {group: {chat_id: {dialogue: [...]}}}
-        random_seed: Seed for reproducibility
-        verbose: Print distribution statistics
-    
+        messages_db: Content of messages.json, {group: {chat_id: {dialogue: [...]}}}
+        random_seed: Seed of the draw. The same seed on the same messages.json
+            gives the same sample.
+        verbose: Print how many chats each band has and how many were drawn
+
     Returns:
-        List of tuples (group, chat_id, message_count)
+        List of (group, chat_id, message_count) tuples
     """
-    random.seed(random_seed)
-    
-    # Categorize chats by length
-    bins = {
-        '<10': [],
-        '10-30': [],
-        '30-60': [],
-        '60-100': [],
-        '100-150': [],
-        '>150': []
-    }
-    
+    bins = {name: [] for name in LENGTH_BINS}
+
     for group, chats in messages_db.items():
         for chat_id, chat_data in chats.items():
             msg_count = len(chat_data.get('dialogue', []))
-            
-            if msg_count < 10:
-                bins['<10'].append((group, chat_id, msg_count))
-            elif 10 <= msg_count <= 30:
-                bins['10-30'].append((group, chat_id, msg_count))
-            elif 30 < msg_count <= 60:
-                bins['30-60'].append((group, chat_id, msg_count))
-            elif 60 < msg_count <= 100:
-                bins['60-100'].append((group, chat_id, msg_count))
-            elif 100 < msg_count <= 150:
-                bins['100-150'].append((group, chat_id, msg_count))
-            else:
-                bins['>150'].append((group, chat_id, msg_count))
-    
+            bins[length_bin(msg_count)].append((group, chat_id, msg_count))
+
+    eligible = bins[SAMPLED_BIN]
+    sampled = random.Random(random_seed).sample(eligible, k=min(SAMPLE_SIZE, len(eligible)))
+
     if verbose:
-        print("\n" + "="*50)
-        print("DATASET DISTRIBUTION")
-        print("="*50)
-        for bin_name, chats in bins.items():
-            print(f"{bin_name:>10}: {len(chats):>3} chats")
-        total = sum(len(c) for c in bins.values())
-        print(f"{'TOTAL':>10}: {total:>3} chats")
-        print("="*50 + "\n")
-    
-        # Stratified Sampling Strategy
-    sampled = []
-    
-    if verbose:
-        print("STRATIFIED SAMPLING EXECUTION")
-        print("-"*50)
-    
-    # SKIP chats <10 messages
-    if verbose:
-        print(f"Excluded chats <10 messages: {len(bins['<10'])}")
-    
-    # SKIP 10-30
-    sample_10_30 = []
-    if verbose:
-        print(f"Sampled 10-30: 0/{len(bins['10-30'])} (skipped)")
-    
-    # Sample 30-60: TARGET 40 chats
-    sample_30_60 = random.sample(bins['30-60'], k=min(40, len(bins['30-60'])))
-    sampled.extend(sample_30_60)
-    if verbose:
-        print(f"Sampled 30-60: {len(sample_30_60)}/{len(bins['30-60'])}")
-    
-    # SKIP 60-100
-    sample_60_100 = []
-    if verbose:
-        print(f"Sampled 60-100: 0/{len(bins['60-100'])} (skipped)")
-    
-    # SKIP 100-150
-    sample_100_150 = []
-    if verbose:
-        print(f"Sampled 100-150: 0/{len(bins['100-150'])} (skipped)")
-    
-    # SKIP >150
-    if verbose:
-        print(f"Sampled >150: 0/{len(bins['>150'])} (skipped)")
-    
-    total_available = len(bins['30-60'])
-    
-    if verbose:
-        print("-"*50)
-        print(f"TOTAL SAMPLED: {len(sampled)} chats")
-        print(f"PERCENTAGE: {len(sampled)/total_available*100:.1f}% of eligible data")
-        print("="*50 + "\n")
-    
+        _print_distribution(bins)
+        _print_sampling(bins, sampled)
+
     return sampled
 
 
+def _print_distribution(bins: Dict[str, List]) -> None:
+    """Print the number of chats in each length band."""
+    print("\n" + "=" * 50)
+    print("DATASET DISTRIBUTION")
+    print("=" * 50)
+    for bin_name, chats in bins.items():
+        print(f"{bin_name:>10}: {len(chats):>3} chats")
+    print(f"{'TOTAL':>10}: {sum(len(chats) for chats in bins.values()):>3} chats")
+    print("=" * 50 + "\n")
 
-def save_sample_manifest(sampled: List[Tuple[str, str, int]], output_path: Path):
-    """Save the sampled chat list for reproducibility."""
+
+def _print_sampling(bins: Dict[str, List], sampled: List[Tuple[str, str, int]]) -> None:
+    """Print how many chats were drawn from each length band."""
+    print("STRATIFIED SAMPLING EXECUTION")
+    print("-" * 50)
+    print(f"Excluded chats <10 messages: {len(bins['<10'])}")
+    for bin_name in LENGTH_BINS[1:]:
+        if bin_name == SAMPLED_BIN:
+            print(f"Sampled {bin_name}: {len(sampled)}/{len(bins[bin_name])}")
+        else:
+            print(f"Sampled {bin_name}: 0/{len(bins[bin_name])} (skipped)")
+
+    eligible = len(bins[SAMPLED_BIN])
+    percentage = len(sampled) / eligible * 100 if eligible else 0.0
+    print("-" * 50)
+    print(f"TOTAL SAMPLED: {len(sampled)} chats")
+    print(f"PERCENTAGE: {percentage:.1f}% of eligible data")
+    print("=" * 50 + "\n")
+
+
+def save_sample_manifest(
+    sampled: List[Tuple[str, str, int]],
+    output_path: Path,
+    random_seed: int = 42
+) -> None:
+    """
+    Write the sampled chats to a JSON file, so that later runs can reuse them.
+
+    Args:
+        sampled: Result of stratified_sample_chats
+        output_path: File to write
+        random_seed: Seed the sample was drawn with
+    """
     manifest = {
         "total_sampled": len(sampled),
         "sampling_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "random_seed": 42,
+        "random_seed": random_seed,
         "chats": [
             {
                 "group": group,
@@ -127,27 +121,27 @@ def save_sample_manifest(sampled: List[Tuple[str, str, int]], output_path: Path)
             for group, chat_id, msg_count in sampled
         ]
     }
-    
+
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with open(output_path, 'w', encoding='utf-8') as f:
         json.dump(manifest, f, indent=2, ensure_ascii=False)
-    
+
     print(f"Sample manifest saved: {output_path.name}\n")
 
 
 def load_sample_manifest(manifest_path: Path) -> List[Tuple[str, str, int]]:
-    """Load an existing sampling manifest."""
+    """Read a manifest written by save_sample_manifest."""
     with open(manifest_path, 'r', encoding='utf-8') as f:
         manifest = json.load(f)
-    
+
     sampled = [
         (chat['group'], chat['chat_id'], chat['message_count'])
         for chat in manifest['chats']
     ]
-    
+
     print(f" Loaded existing sample: {len(sampled)} chats")
     print(f"  Date: {manifest['sampling_date']}\n")
-    
+
     return sampled
 
 
@@ -156,23 +150,22 @@ def filter_db_by_sample(
     sampled: List[Tuple[str, str, int]]
 ) -> Dict:
     """
-    Filter messages_db to include only sampled chats.
-    
+    Keep only the sampled chats.
+
     Returns:
-        New dictionary containing only the sampled conversations.
+        New dictionary in the format of messages_db, without the groups that
+        have no sampled chat
     """
-    filtered_db = {}
-    
-    # Create set for O(1) lookup
     sampled_set = {(group, chat_id) for group, chat_id, _ in sampled}
-    
+
+    filtered_db = {}
     for group, chats in messages_db.items():
-        filtered_db[group] = {}
-        for chat_id, chat_data in chats.items():
-            if (group, chat_id) in sampled_set:
-                filtered_db[group][chat_id] = chat_data
-    
-    # Remove empty groups
-    filtered_db = {g: c for g, c in filtered_db.items() if c}
-    
+        kept = {
+            chat_id: chat_data
+            for chat_id, chat_data in chats.items()
+            if (group, chat_id) in sampled_set
+        }
+        if kept:
+            filtered_db[group] = kept
+
     return filtered_db
