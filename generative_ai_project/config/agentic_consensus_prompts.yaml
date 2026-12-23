@@ -1,13 +1,13 @@
 # ==============================================================================
 # AGENTIC CONSENSUS PROMPT CONFIGURATION
 # ==============================================================================
-# This file contains system prompts and user templates for the Agentic Consensus 
-# pipeline. These prompts are used to synthesize multi-model outputs into a 
-# single Gold Standard.
 #
-# Variables available for substitution in 'user_template':
-# - {{ num_models }} : The number of source models available (e.g., 2, 3)
-# - {{ model_inputs }} : The formatted string containing JSONs from source models
+# Prompts for the adjudicator, the model that merges the answers of the others.
+#
+# Placeholders of user_template:
+#   - {{ num_models }}: number of models that gave an answer
+#   - {{ model_inputs }}: their answers, as JSON
+#
 # ==============================================================================
 
 speech_act_analysis:

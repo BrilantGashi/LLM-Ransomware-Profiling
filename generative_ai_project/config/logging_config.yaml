@@ -1,26 +1,35 @@
 # ==============================================================================
 # LOGGING CONFIGURATION - LLM Ransomware Profiling Project
 # ==============================================================================
+#
+# Configuration for logging.config.dictConfig. The log files go to logs/, which
+# must exist before the configuration is loaded.
+#
+# No script loads this file: run_pipeline.py sets up its log in
+# src/pipeline/logging_setup.py, the other scripts in their main function.
+
+version: 1
+disable_existing_loggers: false
 
 # ------------------------------------------------------------------------------
 # FORMATTERS
 # ------------------------------------------------------------------------------
 formatters:
-  # Standard format for console output
+  # Short time, for the console
   standard:
     format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
     datefmt: "%H:%M:%S"
-  
-  # Detailed format for file logs
+
+  # Date, module and line number, for the log files
   detailed:
     format: "%(asctime)s - %(name)s - %(levelname)s - %(module)s:%(lineno)d - %(message)s"
     datefmt: "%Y-%m-%d %H:%M:%S"
-  
-  # Minimal format for console output
+
+  # Message only
   minimal:
     format: "%(message)s"
-  
-  # Error report format
+
+  # Two lines per error
   error_report:
     format: "[%(asctime)s] %(levelname)s in %(name)s (%(module)s:%(lineno)d)\n%(message)s\n"
     datefmt: "%Y-%m-%d %H:%M:%S"
@@ -30,14 +39,14 @@ formatters:
 # HANDLERS
 # ------------------------------------------------------------------------------
 handlers:
-  # Console handler for warning-level messages
+  # Console: warnings and errors
   console:
     class: logging.StreamHandler
     level: WARNING
     formatter: minimal
     stream: ext://sys.stdout
-  
-  # Main file handler for debug-level logging
+
+  # Main log file: everything
   file_handler:
     class: logging.FileHandler
     level: DEBUG
@@ -45,18 +54,18 @@ handlers:
     filename: "logs/project.log"
     mode: "a"
     encoding: "utf8"
-  
-  # Rotating file handler with size-based rotation
+
+  # Log file that starts again at 10 MB and keeps the last 5 files
   rotating_file:
     class: logging.handlers.RotatingFileHandler
     level: DEBUG
     formatter: detailed
     filename: "logs/pipeline_rotating.log"
-    maxBytes: 10485760  # 10MB
+    maxBytes: 10485760  # 10 MB
     backupCount: 5
     encoding: "utf8"
-  
-  # Error-level file handler for critical issues
+
+  # Errors of all modules
   error_file:
     class: logging.FileHandler
     level: ERROR
@@ -64,8 +73,8 @@ handlers:
     filename: "logs/errors.log"
     mode: "a"
     encoding: "utf8"
-  
-  # API error handler for external service issues
+
+  # Problems with the API
   api_error_file:
     class: logging.FileHandler
     level: WARNING
@@ -79,76 +88,67 @@ handlers:
 # LOGGERS
 # ------------------------------------------------------------------------------
 loggers:
-  # Main pipeline logger
   RansomPipeline:
     level: INFO
     handlers: [console, file_handler, error_file]
     propagate: False
-  
-  # LLM client logger for API interactions
+
   LLMClient:
     level: INFO
     handlers: [file_handler, api_error_file]
     propagate: False
-  
-  # Error handler logger for retry mechanisms
+
   ErrorHandler:
     level: DEBUG
     handlers: [file_handler, error_file]
     propagate: False
-  
-  # Database updater logger
+
   DatabaseUpdater:
     level: INFO
     handlers: [console, file_handler]
     propagate: False
-  
-  # Consensus manager logger
+
   ConsensusManager:
     level: INFO
     handlers: [file_handler]
     propagate: False
-  
-  # Data loader logger
+
   DataLoader:
     level: INFO
     handlers: [file_handler]
     propagate: False
-  
-  # Embedding client logger
+
   EmbeddingClient:
     level: INFO
     handlers: [file_handler, api_error_file]
     propagate: False
-  
-  # Visualizer logger
+
   Visualizer:
     level: INFO
     handlers: [file_handler]
     propagate: False
-  
-  # Aggregator logger
+
   Aggregator:
     level: INFO
     handlers: [file_handler]
     propagate: False
-  
-  # External library loggers
+
+  # External libraries
   openai:
     level: WARNING
     handlers: [file_handler]
     propagate: False
-  
+
   httpx:
     level: WARNING
     handlers: [file_handler]
     propagate: False
-  
+
   urllib3:
     level: WARNING
     handlers: [file_handler]
     propagate: False
-  
+
   requests:
     level: WARNING
     handlers: [file_handler]
@@ -161,13 +161,3 @@ loggers:
 root:
   level: WARNING
   handlers: [console, file_handler]
-
-
-# ------------------------------------------------------------------------------
-# NOTES
-# ------------------------------------------------------------------------------
-# Console output displays WARNING level and above for operational clarity
-# File logs capture DEBUG level and above for comprehensive troubleshooting
-# API errors are logged separately for systematic monitoring
-# Error logs capture all ERROR level events across modules
-# Rotating handler prevents excessive disk usage in production environments

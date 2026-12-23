@@ -1,5 +1,7 @@
 # ==============================================================================
 # Speech Act Analysis - Ransomware Negotiation Discourse Analysis
+#
+# {{chat_json}} is replaced with the messages of the chat.
 # ==============================================================================
 
 output_format: json

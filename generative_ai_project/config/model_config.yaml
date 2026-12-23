@@ -1,19 +1,29 @@
 # ==============================================================================
 # MODEL CONFIGURATION - LLM Ransomware Profiling Project
 # ==============================================================================
+#
+# The scripts read these keys:
+#   active_model, ensemble_models, llm_parameters
+#   processing: max_workers, chunk_max_chars, retry.max_attempts, retry.backoff_factor
+#   paths: raw_data
+#   consensus.agentic: active_model, temperature, max_tokens
+#   synthesis: active_model
+#   dataset: source, github_repo, ignored_groups
+#
+# The other keys describe the setup. Changing them has no effect on a run.
 
 
 # ------------------------------------------------------------------------------
-# API CONFIGURATION
+# API
 # ------------------------------------------------------------------------------
+# The API key is read from the environment variable GPUSTACK_API_KEY. Never write
+# it in this file. To use another server, set GPUSTACK_BASE_URL.
 api_service:
   base_url: "https://gpustack.ing.unibs.it/v1"
-  # API Key loaded from environment variable GPUSTACK_API_KEY
-  # API key should be stored in environment variables, not in this file
 
 
 # ------------------------------------------------------------------------------
-# AVAILABLE MODELS
+# MODELS ON THE SERVER
 # ------------------------------------------------------------------------------
 available_models:
   llm:
@@ -24,7 +34,7 @@ available_models:
     - gpt-oss            # Hugging Face/unsloth/gpt-oss-20b-GGUF
     - granite3.3         # Hugging Face/ibm-granite/granite-3.3-2b-instruct-GGUF
     - gemma3             # Hugging Face/bartowski/google_gemma-3-1b-it-GGUF
-  
+
   embedding:
     - qwen3-embedding           # Hugging Face/Qwen/Qwen3-Embedding-4B-GGUF
     - nomic-embed-text-v1.5     # Hugging Face/nomic-ai/nomic-embed-text-v1.5-GGUF
@@ -33,13 +43,14 @@ available_models:
 # ------------------------------------------------------------------------------
 # ACTIVE MODEL
 # ------------------------------------------------------------------------------
+# Used when no other model is given
 active_model: "qwen3"
 
 
 # ------------------------------------------------------------------------------
 # ENSEMBLE MODELS
 # ------------------------------------------------------------------------------
-# Models to run in parallel for consensus-based analysis
+# run_pipeline.py runs these models in parallel and takes their majority vote
 ensemble_models:
   - granite3.3
   - llama3.2
@@ -47,70 +58,70 @@ ensemble_models:
 
 
 # ------------------------------------------------------------------------------
-# STANDARD LLM PARAMETERS
+# LLM PARAMETERS
 # ------------------------------------------------------------------------------
-# Default parameters applied to all models unless overridden
+# Sent with every request, whatever the model. The adjudicator uses its own
+# temperature and max_tokens (see consensus.agentic).
 llm_parameters:
-  temperature: 0.8              # Determinism (0.0) vs Creativity (1.0)
+  temperature: 0.8              # 0 = most predictable, higher = more varied
   top_p: 0.95                   # Nucleus sampling threshold
-  max_tokens: 2048              # Maximum response length
-  frequency_penalty: 0          # Repetition penalty (0.0 - 2.0)
-  presence_penalty: 0           # Topic coverage penalty (0.0 - 2.0)
+  max_tokens: 2048              # Maximum length of an answer
+  frequency_penalty: 0          # Penalty for repeated tokens (0.0 - 2.0)
+  presence_penalty: 0           # Penalty for tokens already used (0.0 - 2.0)
 
 
 # ------------------------------------------------------------------------------
-# MODEL-SPECIFIC PARAMETERS
+# PARAMETERS OF SINGLE MODELS
 # ------------------------------------------------------------------------------
-# Parameter overrides for individual models
 model_specific_params:
-  
+
   gpt-oss:
     max_tokens: 20000
     temperature: 0.8
-  
+
   phi4-mini:
     temperature: 0.4
-  
+
   qwen3:
     temperature: 0.6
-  
+
   llama3.2:
     temperature: 0.4
-  
+
   phi4:
     temperature: 0.7
 
   granite3.3:
     temperature: 0.4
-  
+
   gemma3:
     max_tokens: 512
     temperature: 0.8
 
 
 # ------------------------------------------------------------------------------
-# EMBEDDING CONFIGURATION
+# EMBEDDINGS
 # ------------------------------------------------------------------------------
 embedding:
   default_model: "nomic-embed-text-v1.5"
-  
-  # Vector dimensions for embedding models
+
+  # Length of the vectors
   vector_dimensions:
     qwen3-embedding: 4096
     nomic-embed-text-v1.5: 768
 
 
 # ------------------------------------------------------------------------------
-# PROCESSING & RETRY CONFIGURATION
+# PROCESSING AND RETRIES
 # ------------------------------------------------------------------------------
 processing:
-  max_workers: 3               # Parallel threads for chat processing
-  chunk_max_chars: 5000        # Maximum prompt length before chunking
-  
-  # Retry mechanism configuration
+  max_workers: 3               # Chats processed at the same time, over all models
+  chunk_max_chars: 5000        # Longer prompts (system + user) are split into chunks
+
+  # Used by update_database.py for the download
   retry:
-    max_attempts: 3             # Maximum retry attempts for failed API calls
-    backoff_factor: 2           # Exponential backoff multiplier
+    max_attempts: 3             # Attempts, including the first one
+    backoff_factor: 2           # The pause doubles after each failed attempt
     retry_on_errors:
       - "APITimeoutError"
       - "RateLimitError"
@@ -124,92 +135,88 @@ paths:
   outputs: "data/outputs"
   logs: "logs"
   config: "config"
-  prompts: "config/prompt_templates.yaml"
+  prompts: "config/prompt_{task}.yaml"
   few_shot: "config/few_shot_examples"
 
 
 # ------------------------------------------------------------------------------
-# CONSENSUS CONFIGURATION
+# CONSENSUS
 # ------------------------------------------------------------------------------
 consensus:
-  # Legacy Mathematical Consensus (ConsensusManager)
-  enabled: true                 # Enable consensus mode with multiple models
+  # Majority vote (src/analysis/consensus.py)
+  enabled: true                 # Consensus when there is more than one model
   strategy: "majority_vote"     # Options: majority_vote | weighted_average
   min_agreement: 0.6            # Minimum agreement threshold (60%)
-  
-  # Model weights for weighted_average strategy
+
+  # Weights of the models for the weighted_average strategy
   model_weights:
     phi4-mini: 1.0
     qwen3: 1.2
     llama3.2: 1.0
 
-  # Agentic Consensus Configuration 
+  # Adjudicator (run_agentic_consensus.py)
   agentic:
-    active_model: "gpt-oss"     # The model used as the adjudicator agent
+    active_model: "gpt-oss"     # Overridden by --model, whose default is phi4
     fallback_model: "phi4"      # Optional: model to use if active_model fails
-    temperature: 0.1            # Lower temperature for deterministic consensus
-    max_tokens: 2048            # Increase token limit for large merged outputs
+    temperature: 0.1            # Low, for consistent answers
+    max_tokens: 2048            # Maximum length of a merged answer
 
 
 # ------------------------------------------------------------------------------
-# SYNTHESIS CONFIGURATION
+# SYNTHESIS OF THE CHUNKS
 # ------------------------------------------------------------------------------
-
 synthesis:
-  active_model: "phi4-mini"         # Model used as the synthesis agent
-  fallback_model: "llama3"   # Optional: model to use if active_model fails
-  temperature: 0.1              # Lower temperature for deterministic synthesis
-  max_tokens: 2048              # Maximum output length for synthesized results
-  
-  # Tasks requiring chunk synthesis (must have prompts in synthesis_prompts.yaml)
+  active_model: "phi4-mini"     # Merges the answers given for the chunks of a chat
+  fallback_model: "llama3"      # Optional: model to use if active_model fails
+  temperature: 0.1              # Low, for consistent answers
+  max_tokens: 2048              # Maximum length of a merged answer
+
+  # Tasks whose chunks are merged by a model (prompts in synthesis_prompts.yaml)
   enabled_tasks:
     - psychological_profiling
     - tactical_extraction
-  
-  # Synthesis strategy configuration
+
   strategy:
-    preserve_unique_observations: true    # Keep observations from single chunks
-    prioritize_recurring_patterns: true   # Weight patterns across multiple chunks
-    resolve_contradictions: true          # Attempt to resolve conflicting data
-
-
+    preserve_unique_observations: true    # Keep observations found in one chunk only
+    prioritize_recurring_patterns: true   # Give more weight to what recurs in many chunks
+    resolve_contradictions: true          # Try to solve conflicts between chunks
 
 
 # ------------------------------------------------------------------------------
-# LOGGING & DEBUG
+# LOGGING
 # ------------------------------------------------------------------------------
 logging:
   level: "INFO"                 # DEBUG | INFO | WARNING | ERROR
   console_level: "WARNING"      # Console output level
   file_level: "DEBUG"           # File logging level
-  
+
   format:
     console: "%(message)s"
     file: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-  
-  # Reasoning output configuration
-  save_reasoning: true          # Save model reasoning output if available
+
+  # Reasoning returned by the models
+  save_reasoning: true          # Save it if there is any
   reasoning_suffix: "_reasoning.txt"
 
 
 # ------------------------------------------------------------------------------
-# FEATURE FLAGS
+# FEATURES
 # ------------------------------------------------------------------------------
 features:
-  use_few_shot: true            # Enable few-shot learning
-  validate_json_output: true    # Validate JSON output before saving
-  parallel_model_execution: false  # Execute models in parallel
-  save_intermediate_outputs: true  # Save intermediate processing outputs
+  use_few_shot: true            # Few-shot examples in the prompts
+  validate_json_output: true    # Check the JSON before saving it
+  parallel_model_execution: false  # Run the models in parallel
+  save_intermediate_outputs: true  # Save the answer of each model
 
 
 # ------------------------------------------------------------------------------
-# DATASET CONFIGURATION
+# DATASET
 # ------------------------------------------------------------------------------
 dataset:
   source: "local"               # Source type: local | github
   github_repo: "Casualtek/Ransomchats"
-  max_chats_per_group: null     # Maximum chats per group (null for unlimited)
-  ignored_groups:
+  max_chats_per_group: null     # null = no limit
+  ignored_groups:               # Folders of the repository without chats
     - ".git"
     - ".github"
     - "parsers"
@@ -217,9 +224,9 @@ dataset:
 
 
 # ------------------------------------------------------------------------------
-# EXPERIMENTAL FEATURES
+# EXPERIMENTAL
 # ------------------------------------------------------------------------------
 experimental:
-  enable_streaming: false         # Enable streaming responses
-  cache_responses: false          # Enable local response caching
-  use_reasoning_in_prompt: true  # Include previous reasoning in prompts
+  enable_streaming: false         # Streaming answers
+  cache_responses: false          # Local cache of the answers
+  use_reasoning_in_prompt: true  # Previous reasoning in the prompts

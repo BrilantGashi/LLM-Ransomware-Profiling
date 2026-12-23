@@ -1,24 +1,21 @@
-# ==============================================================================
-# Requirements - LLM Ransomware Profiling Project
-# Python 3.9+ required
-# ==============================================================================
+# Python 3.9 or later
 
-# Core & API
-openai>=1.0.0,<2.0.0      # Client for UniBS Cluster / LLM integration
-python-dotenv>=1.0.0      # Environment variable management (.env)
-requests>=2.31.0          # HTTP requests and API handling
-pyyaml>=6.0.0             # YAML configuration parsing
+# Requests to the models, configuration
+openai>=1.55.3,<2.0.0     # Older versions fail with httpx 0.28 or later
+python-dotenv>=1.0.0
+requests>=2.31.0
+pyyaml>=6.0.0
 
-# Data Processing & Analysis
-pandas>=2.0.0             # DataFrame manipulation and analysis
-numpy>=1.24.0             # Numerical computation support
+# Datasets
+pandas>=2.0.0
+numpy>=1.24.0
 
-# Visualization
-matplotlib>=3.7.0         # Basic plotting library
-seaborn>=0.12.0           # Advanced statistical data visualization
+# Charts
+matplotlib>=3.7.0
+seaborn>=0.13.0
 
-# Utility & UI
-tqdm>=4.66.0              # Progress bars for long-running processes
+# Progress bars
+tqdm>=4.66.0
 
-# Testing & Quality Assurance
-pytest>=7.4.0             # Unit testing framework
+# Tests
+pytest>=7.4.0

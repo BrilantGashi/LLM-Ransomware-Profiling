@@ -2,17 +2,13 @@
 # CHUNK SYNTHESIS PROMPT TEMPLATES
 # ==============================================================================
 #
-# Prompt templates for synthesizing multiple chunk-level analysis outputs
-# into unified results. Used when large conversations are split into chunks
-# for processing within model context window limits.
+# Long chats are split into chunks and each chunk is analyzed on its own. These
+# prompts ask a model to merge the answers of all the chunks into one. The model
+# receives only the JSON answers, without the messages of the chat.
 #
-# Each task requiring synthesis must define:
-#   - system: System-level instructions for the synthesis agent
-#   - user_template: Template for formatting chunk outputs in the user message
-#
-# The synthesis agent receives only the JSON outputs from each chunk (not the
-# original messages), making this approach highly efficient for context window
-# management while producing coherent unified results.
+# Each task has:
+#   - system: system prompt
+#   - user_template: user message. {chunk_outputs} is replaced with the answers.
 #
 # Author: Brilant Gashi
 # Institution: University of Brescia

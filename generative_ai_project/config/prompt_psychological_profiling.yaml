@@ -1,5 +1,7 @@
 # ==============================================================================
 # Psychological Profiling - Behavioral Analysis of Negotiation Dynamics
+#
+# {{chat_json}} is replaced with the messages of the chat.
 # ==============================================================================
 
 output_format: json
