@@ -1,136 +1,187 @@
-# LLM-Based Ransomware Negotiation Profiling
+# LLM-based ransomware negotiation profiling
 
-## Abstract
-This project implements a computational framework for the automated analysis of ransomware negotiations using Large Language Models (LLMs). The system processes negotiation transcripts through a multi-agent pipeline to apply Speech Act Theory for linguistic classification, derive psychological profiles of threat actors, and extract tactical intelligence. The architecture employs an "Agentic Consensus" mechanism to synthesize and validate outputs from multiple models, producing structured data for forensic analysis.
+This repository contains the code of a thesis at the University of Brescia. It uses Large Language Models (LLMs) to analyze the chats between ransomware groups and their victims, and turns them into structured data for forensic analysis.
 
-## Project Overview
+Several models read each chat independently. They label the speech act of every message, describe how the attacker and the victim behave, and extract facts such as the ransom demand, the final price and the amount of stolen data. The answers are merged, by majority vote or by another model, and then collected into CSV datasets and charts.
 
-### Research Objectives
-1.  **Automated Behavioral Analysis**: To develop a scalable pipeline for processing unstructured negotiation logs into structured behavioral datasets.
-2.  **Linguistic Classification**: To categorize communicative intents within cyber-extortion contexts based on Speech Act Theory.
-3.  **Multi-Model Validation**: To mitigate LLM inconsistencies by utilizing an ensemble approach with an adjudicator agent to synthesize results.
-4.  **Forensic Profiling**: To extract correlations between linguistic patterns, psychological traits, and negotiation tactics.
+## Research objectives
 
-### Methodology
-The system processes data through the following stages:
-1.  **Ingestion**: Raw negotiation transcripts are normalized and anonymized.
-2.  **Parallel Inference**: Multiple LLMs (e.g., Qwen, Phi-4, Llama-3) independently analyze the data across three dimensions: Speech Acts, Psychological Profiling, and Tactical Extraction.
-3.  **Agentic Adjudication**: A dedicated consensus agent evaluates the independent model outputs, resolving discrepancies based on linguistic consistency to produce a validated JSON record.
-4.  **Aggregation**: Validated records are consolidated into structured datasets (CSV) for statistical analysis and temporal modeling.
+1. Turn unstructured negotiation logs into structured datasets on the behavior of the two parties.
+2. Classify the intent of each message in a cyber-extortion, based on Speech Act Theory.
+3. Mitigate the inconsistencies of single LLMs with an ensemble whose answers are merged into one.
+4. Extract the correlations between language, psychological traits and negotiation tactics.
 
-## System Architecture
+## How it works
 
-The project is structured as a modular Python application (`generative_ai_project`), designed for deployment on high-performance computing clusters (UniBS GPUStack).
+```mermaid
+flowchart TD
+    raw["data/raw"] -->|run_pipeline.py| outputs["data/outputs<br>one answer per model"]
+    outputs -->|majority vote| consensus["data/consensus"]
+    outputs -->|run_agentic_consensus.py| agentic["data/consensus_agentic"]
+    consensus -->|aggregator.py| processed["data/processed<br>CSV datasets"]
+    processed -->|visualizer.py| plots["data/plots<br>charts"]
+```
 
-### Directory Structure
+### Dataset
+
+The chats come from [Ransomchats](https://github.com/Casualtek/Ransomchats), a public collection of real negotiations. `data/raw` has the version of 8 February 2026: 234 chats with 24 ransomware groups, for a total of 11,106 messages.
+
+### Analysis
+
+`run_pipeline.py` sends every chat to every model of the ensemble, once for each task:
+
+| Task | Answer of the model |
+|---|---|
+| `speech_act_analysis` | For each message: speech act, argumentative function, phase of the negotiation |
+| `psychological_profiling` | For each chat: tone, competence, strategy and influence tactics of the attacker, emotions and tactic of the victim, balance of power |
+| `tactical_extraction` | For each chat: size of the victim, type of attack, stolen data, ransom demand, final price, discount, outcome |
+
+The ensemble is granite3.3, llama3.2 and phi4-mini, and can be changed in `config/model_config.yaml`. The models run on the GPUStack server of the University of Brescia, which has an OpenAI-compatible API. The prompts are in `config/prompt_*.yaml` and the few-shot examples in `config/few_shot_examples/`.
+
+A chat is split into chunks when its prompt, instructions included, is longer than 5,000 characters. For the speech acts the answers of the chunks are concatenated. For the other two tasks phi4-mini merges them.
+
+### Consensus
+
+At the end of a run the pipeline takes a majority vote, message by message for the speech acts and field by field for the other two tasks. A tie goes to the first value in alphabetical order. Each message also gets a `consensus_score` between 0 and 1, which is higher when more models agree on its labels.
+
+`run_agentic_consensus.py` merges the answers in another way. It sends them to one more model, the adjudicator, which returns a single JSON. It also works when some of the models have no answer for a chat, and it saves the names of the models it used together with the result.
+
+The datasets and the charts are based on the majority vote.
+
+### Datasets and charts
+
+`src/analysis/aggregator.py` writes these files to `data/processed`:
+
+| File | Content |
+|---|---|
+| `dataset_negotiations.csv` | One row per chat: demand, final price, discount, outcome, profiles of attacker and victim |
+| `dataset_speech_acts.csv` | One row per message: position in the chat, party, speech act, argumentative function, consensus score |
+| `temporal_speech_acts.csv`, `temporal_argumentative.csv` | Number of messages of each type in 20 steps, from the start to the end of the chats |
+| `group_speech_acts.csv`, `group_argumentative.csv` | Share of each type of message for each ransomware group |
+| `AGGREGATION_METADATA.json` | Source folders, statistics and software versions |
+
+`src/analysis/visualizer.py` reads them and saves up to 12 charts in `data/plots`.
+
+## Installation
+
+You need Python 3.9 or later. To run the models you also need a key for the UniBS GPUStack API, or access to another server with an OpenAI-compatible API.
+
+```bash
+git clone https://github.com/BrilantGashi/LLM-Ransomware-Profiling.git
+cd LLM-Ransomware-Profiling/generative_ai_project
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+On the Windows command prompt, use `copy` in place of `cp`.
+
+Open `.env` and insert your key in `GPUSTACK_API_KEY`. If you use another server, change `GPUSTACK_BASE_URL` as well, and the names of the models in `config/model_config.yaml`. To check the connection, run:
+
+```bash
+python src/llm/unibs_client.py
+```
+
+## Usage
+
+Run the scripts from the `generative_ai_project` folder:
+
+```bash
+python run_pipeline.py                 # Analysis and majority vote
+python run_agentic_consensus.py        # Optional: merge with the adjudicator
+python src/analysis/aggregator.py      # CSV datasets
+python src/analysis/visualizer.py      # Charts
+```
+
+The last two scripts do not need an API key. The repository already has the speech act consensus of 19 chats, which is enough to draw seven of the charts.
+
+`run_pipeline.py` has these options:
+
+| Option | Effect |
+|---|---|
+| `--max-chats N` | Process only the first N chats |
+| `--use-sampling` | Process a random sample of 40 chats, taken from the 65 that have between 31 and 60 messages. The sample is saved in `data/sample_manifest.json` |
+| `--use-existing-sample` | With `--use-sampling`: use the saved sample |
+| `--new-sample` | With `--use-sampling`: draw a new sample even if `--use-existing-sample` is given |
+| `--sample-seed N` | Random seed of the sample (default: 42) |
+
+A chat that already has a file in `data/outputs` is skipped, so an interrupted run can be started again. To repeat the analysis of a chat, delete its files first.
+
+`run_agentic_consensus.py` works on all the tasks, or on the one given with `--task`. The adjudicator is phi4, or the model given with `--model`. It merges the answers of the models in the `SOURCE_MODELS` list of the script, which are qwen3, phi4-mini and llama3.2. Change the list to match your ensemble.
+
+There are two more scripts:
+
+```bash
+python src/analysis/consensus.py       # Majority vote on the answers already in data/outputs
+python update_database.py              # Download of the latest version of Ransomchats
+```
+
+`consensus.py` replaces the files in `data/consensus` for the chats it processes. `update_database.py` moves the previous version of the dataset to `data/raw/archive`.
+
+The notebook `notebooks/model_experimentation.ipynb` explores the dataset. It needs Jupyter, which is not in `requirements.txt`.
+
+## Project structure
 
 ```text
-generative_ai_project/
-├── config/                     # Configuration Management
-│   ├── model_config.yaml       # Global system settings (models, parameters, paths)
-│   ├── prompt_templates.yaml   # Base prompt engineering templates
-│   └── agentic_consensus_prompts.yaml # Specialized prompts for the Consensus Agent
-│
-├── src/                        # Source Code
-│   ├── llm/
-│   │   └── unibs_client.py     # OpenAI-compatible API client for the UniBS cluster
+├── generative_ai_project/
+│   ├── run_pipeline.py             # Analysis of the chats and majority vote
+│   ├── run_agentic_consensus.py    # Merge with the adjudicator
+│   ├── update_database.py          # Download of the dataset
+│   ├── requirements.txt
+│   ├── .env.example                # Template for the API key
 │   │
-│   ├── analysis/
-│   │   ├── agentic_consensus.py # Logic for LLM-based adjudication and synthesis
-│   │   ├── aggregator.py       # Data transformation pipeline (JSON -> CSV)
-│   │   ├── consensus.py        # Legacy mathematical consensus implementation
-│   │   └── visualizer.py       # Plotting utilities for data analysis
+│   ├── config/
+│   │   ├── model_config.yaml       # Models, parameters and paths
+│   │   ├── prompt_*.yaml           # Prompt of each task
+│   │   ├── few_shot_examples/      # Examples for each task
+│   │   ├── synthesis_prompts.yaml  # Prompts that merge the chunks of a chat
+│   │   ├── agentic_consensus_prompts.yaml  # Prompts for the adjudicator
+│   │   └── logging_config.yaml     # Optional logging setup
 │   │
-│   ├── handlers/               # Utility Handlers
-│   │   └── error_handler.py    # Error management and retry logic
+│   ├── src/
+│   │   ├── pipeline/               # Chunking, requests, JSON cleaning, statistics of a run
+│   │   ├── analysis/               # Consensus, chunk synthesis, datasets, charts
+│   │   ├── llm/                    # Clients for the chat and embedding models
+│   │   ├── handlers/               # Retries for calls that fail
+│   │   └── utils/                  # Dataset loading, sampling, connection check
 │   │
-│   └── utils/                  # Helper Utilities
-│       └── data_loader.py      # Dataset ingestion and normalization
+│   ├── data/
+│   │   ├── raw/                    # Ransomchats dataset
+│   │   ├── outputs/                # Answers of each model
+│   │   ├── consensus/              # Majority vote
+│   │   ├── sample_manifest.json    # Sample of 40 chats
+│   │   └── performance_report.json # Times of the last run
+│   │
+│   └── notebooks/
 │
-├── data/                       # Data Storage (Git-ignored)
-│   ├── raw/                    # Original Ransomchats dataset
-│   ├── outputs/                # Raw inference results from individual models
-│   ├── consensus_agentic/      # Validated "Gold Standard" outputs
-│   └── processed/              # Final CSV datasets for analysis
+├── tests/
+│   ├── unit/                       # One file per module
+│   ├── integration/                # Whole pipeline and scripts, with fake models
+│   └── data/                       # Small dataset with made-up chats
 │
-├── run_pipeline.py             # Entry point for the primary inference pipeline
-├── run_agentic_consensus.py    # Entry point for the consensus adjudication phase
-├── update_database.py          # Utility to sync with external data sources
-└── requirements.txt            # Project dependencies manifest
+├── pytest.ini
+└── LICENSE
 ```
-Key Components
---------------
 
-1. Multi-Model Inference Engine
-The system utilizes an ensemble of Large Language Models to analyze each negotiation. Configuration is managed via 'config/model_config.yaml', allowing for dynamic model selection and parameter tuning. The 'LLMClient' class handles API communication with exponential backoff for reliability.
+The scripts create the other folders of `data/` when they need them. The logs are in `logs/`.
 
-2. Agentic Consensus Module (src/analysis/agentic_consensus.py)
-This module implements the logic for synthesizing multi-model outputs.
-- Input: Independent JSON analyses from the ensemble models for a single chat.
-- Process: An LLM (configured as 'consensus.agentic.active_model') acts as an adjudicator, evaluating the inputs against criteria defined in 'agentic_consensus_prompts.yaml'. It resolves conflicts and merges data into a single coherent output.
-- Resilience: The module is designed to function with partial inputs (1 or 2 models) and logs reliability metrics.
+## Tests
 
-3. Data Aggregator (src/analysis/aggregator.py)
-Post-consensus, this module transforms the validated JSON documents into tabular formats suitable for quantitative research. It generates:
-- Negotiation Dataset: Chat-level metrics (financial demands, duration, outcome).
-- Speech Act Dataset: Message-level linguistic classification.
-- Temporal Matrices: Time-series data representing the evolution of negotiation tactics.
+Run this command from the main folder of the repository:
 
-Installation & Setup
---------------------
+```bash
+python -m pytest
+```
 
-Prerequisites:
-- Python 3.9+
-- Access to the UniBS GPUStack API (or compatible OpenAI-API endpoint).
-- Environment variable GPUSTACK_API_KEY set.
+The tests need no API key and no internet connection.
 
-Step-by-Step Installation:
+## Data and license
 
-1. Clone the Repository
-   git clone https://github.com/BrilantGashi/LLM-Ransomware-Profiling.git
-   cd LLM-Ransomware-Profiling/generative_ai_project
+The code is under the MIT License (see [LICENSE](LICENSE)).
 
-2. Install Dependencies
-   The project relies on a strictly defined set of libraries. Use the provided requirements file to install the environment:
-   pip install -r requirements.txt
+The dataset is the work of Valéry Marchive and is also under the MIT License. Its chats are anonymized unless the victim was already named by the attackers or in the media. This project uses the texts as they are.
 
-3. Configure API Access
-   The project uses environment variables for security. A template is provided.
-   Duplicate the example file to create your local configuration:
-   cp .env.example .env
-   
-   Open '.env' and insert your personal GPUSTACK_API_KEY.
+## Author
 
-Execution Workflow
-------------------
+Brilant Gashi, Department of Information Engineering, University of Brescia, 2024-2025
 
-1. Data Synchronization
-   Downloads and prepares the raw dataset.
-   python update_database.py
-
-2. Primary Inference (Multi-Model Analysis)
-   Runs the ensemble models on the raw dataset to generate initial JSON outputs.
-   python run_pipeline.py
-
-3. Consensus Adjudication
-   Synthesizes the raw outputs into validated "Gold Standard" data using the Agentic Consensus module.
-   python run_agentic_consensus.py --task all
-
-4. Data Aggregation
-   Generates the final CSV datasets for analysis from the consensus data.
-   (Note: Ensure aggregator is configured to read from data/consensus_agentic)
-   python src/analysis/aggregator.py
-
-Technical Dependencies
-----------------------
-- OpenAI SDK: For standardized API interaction with LLMs.
-- Pandas: For data manipulation and aggregation.
-- PyYAML: For configuration management.
-- Matplotlib/Seaborn: For data visualization (via visualizer.py).
-
-Author
-------
-Brilant Gashi - 
-Department of Information Engineering - 
-University of Brescia - 
-2024-2025
+Supervisors: Prof. Federico Cerutti, Prof. Pietro Baroni
